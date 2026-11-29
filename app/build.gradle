@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+
+// A permanent key is used when the build is given one; otherwise the temporary debug key.
+def keyFile = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'com.kezmo.home'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.kezmo.home'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+        testInstrumentationRunner 'com.kezmo.home.Smoke'
+    }
+    signingConfigs {
+        if (keyFile) {
+            permanent {
+                storeFile file(keyFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig keyFile ? signingConfigs.permanent : signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { checkReleaseBuilds false }
+}
