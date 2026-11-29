@@ -367,10 +367,15 @@ public class Smoke extends Instrumentation {
                         + (h.dialog != null && h.dialog.isShowing()) + ", items " + count("app"));
                 if (folder != null) {
                     float[] tap = cellCentre(0, folder.x, folder.y);
+                    int beforeTap = h.builds;
                     tap(tap[0], tap[1]);
                     check(h.overlayKind.equals("folder"), "folder did not open on tap, overlay=" + h.overlayKind
-                            + " builds=" + h.builds);
+                            + " builds " + beforeTap + " to " + h.builds);
                     draws("open folder");
+                    // an app update in the background must not close the folder
+                    ui(() -> h.appsChanged());
+                    pause(2000);
+                    check(h.overlayKind.equals("folder"), "folder closed by an app list refresh");
                     ui(() -> h.onBackPressed());
                     pause(300);
 

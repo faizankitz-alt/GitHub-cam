@@ -91,6 +91,7 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
     private int builtStamp = -1;
     /** How many times the screen has been rebuilt; the tests report it when something goes wrong. */
     int builds;
+    private String folderId = "", folderApps = "";
     private int insetLeft, insetTop, insetRight, insetBottom;
     private float tiltX, tiltY;
     private DrawerAdapter drawerAdapter;
@@ -380,7 +381,11 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
         sync();
         if (!prefs.hasLayout()) defaults();
         else prune();
-        if (overlayKind.equals("folder")) closeOverlay();
+        // an open folder stays open unless its own apps changed
+        if (overlayKind.equals("folder")) {
+            Prefs.Item open = prefs.byId(folderId);
+            if (open == null || !folderApps.equals(contents(open))) closeOverlay();
+        }
         rebuild();
         if (drawerAdapter != null) drawerAdapter.filter(drawerSearch.getText().toString());
     }
@@ -1562,6 +1567,8 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
     void openFolder(final String id) {
         final Prefs.Item folder = prefs.byId(id);
         if (folder == null || overlay != null) return;
+        folderId = id;
+        folderApps = contents(folder);
         Backdrop layer = new Backdrop(this, true);
         layer.setOnClickListener(v -> closeOverlay());
         Draw.Panel card = new Draw.Panel(this, look, 1);
@@ -1612,6 +1619,12 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
         size.setMargins(dp(22), dp(60), dp(22), dp(60));
         layer.addView(card, size);
         showOverlay(layer, "folder");
+    }
+
+    private String contents(Prefs.Item folder) {
+        StringBuilder s = new StringBuilder();
+        for (String key : folder.apps) if (apps.get(key) != null) s.append(key).append(';');
+        return s.toString();
     }
 
     private void takeOut(String id, String key) {

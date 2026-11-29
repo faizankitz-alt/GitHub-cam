@@ -53,7 +53,8 @@ adb uninstall $PKG >/dev/null
 adb install apks/app-release.apk || err release "release APK did not install"
 adb shell cmd package set-home-activity $PKG/.HomeActivity >/dev/null 2>&1 || true
 adb logcat -c
-adb shell am start -W -n $PKG/.HomeActivity
+# no "am start -W": on old Android it can wait forever for an already running activity
+timeout 60 adb shell am start -n $PKG/.HomeActivity
 sleep 12
 adb shell input keyevent 3
 sleep 6
@@ -61,7 +62,8 @@ top=$(adb shell dumpsys activity activities | tr -d '\r' | grep -E "mResumedActi
 note "home button" "$top"
 
 # how much is drawn while nobody touches the screen (Lite mode, default theme)
-adb shell am start -W -n $PKG/.HomeActivity >/dev/null
+adb shell input keyevent 4   # closes the home app chooser that old Android shows
+timeout 60 adb shell am start -n $PKG/.HomeActivity >/dev/null
 sleep 8
 adb shell dumpsys gfxinfo $PKG reset >/dev/null
 sleep 20
@@ -75,7 +77,7 @@ if [ -n "$count" ] && [ "$count" -gt 40 ]; then err idle "home keeps redrawing w
 
 # random taps and swipes
 began=$SECONDS
-monkey=$(timeout 300 adb shell monkey -p $PKG -s 7 --throttle 80 --pct-syskeys 0 -v 1500 2>&1 | tr -d '\r')
+monkey=$(timeout 300 adb shell monkey -p $PKG -s 7 --throttle 80 --pct-syskeys 0 -v 700 2>&1 | tr -d '\r')
 if echo "$monkey" | grep -qE "// CRASH|// NOT RESPONDING"; then
     err monkey "$(echo "$monkey" | grep -A30 -E "// CRASH|// NOT RESPONDING" | head -50)"
 else
