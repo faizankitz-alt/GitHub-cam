@@ -85,7 +85,10 @@ public class Smoke extends Instrumentation {
 
     private void pause(long ms) {
         SystemClock.sleep(ms);
-        waitForIdleSync();
+        // not waitForIdleSync: with moving effects a slow emulator may never become completely idle
+        Log.i("Smoke", stage);
+        runOnMainSync(() -> {
+        });
     }
 
     private void touch(final int action, final long down, final float x, final float y) {
@@ -97,7 +100,34 @@ public class Smoke extends Instrumentation {
         });
     }
 
+    /** Waits until a freshly built screen has been measured; emulators can be slow. */
+    private void settle() {
+        final boolean[] ready = new boolean[1];
+        for (int i = 0; i < 40 && !ready[0]; i++) {
+            ui(() -> ready[0] = !h.root.isLayoutRequested() && h.dock.getWidth() > 0
+                    && h.pager.getChildAt(h.pager.page()).getWidth() > 0);
+            if (!ready[0]) pause(150);
+        }
+    }
+
+    private void tap(final float x, final float y) {
+        settle();
+        // down and up in one go, so a slow emulator cannot turn a tap into a long press
+        long down = SystemClock.uptimeMillis();
+        ui(() -> {
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent e = MotionEvent.obtain(down, down + (action == MotionEvent.ACTION_UP ? 30 : 0),
+                        action, x, y, 0);
+                e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                h.root.dispatchTouchEvent(e);
+                e.recycle();
+            }
+        });
+        pause(900);
+    }
+
     private void gesture(float x1, float y1, float x2, float y2, long hold) {
+        settle();
         long down = SystemClock.uptimeMillis();
         touch(MotionEvent.ACTION_DOWN, down, x1, y1);
         if (hold > 0) pause(hold);
@@ -116,6 +146,7 @@ public class Smoke extends Instrumentation {
 
     private float[] cellCentre(final int page, final int x, final int y) {
         final float[] out = new float[2];
+        settle();
         ui(() -> {
             CellPage cells = page == Prefs.DOCK ? h.dock : (CellPage) h.pager.getChildAt(page);
             int[] at = h.positionOf(page == Prefs.DOCK ? h.dock : h.pager);
@@ -148,6 +179,7 @@ public class Smoke extends Instrumentation {
 
     /** Everything on the home screen is inside the screen and nothing overlaps. */
     private void layoutOk(final String what) {
+        settle();
         ui(() -> {
             int cols = h.prefs.cols(), rows = h.prefs.rows();
             ArrayList<Prefs.Item> items = h.prefs.items;
@@ -164,7 +196,8 @@ public class Smoke extends Instrumentation {
             }
             check(h.pager.getHeight() > h.root.getHeight() / 2, what + " pages too small " + h.pager.getHeight()
                     + " of " + h.root.getHeight());
-            check(h.dock.getWidth() > 0 && h.dock.getHeight() > 0, what + " dock missing");
+            check(h.dock.getWidth() > 0 && h.dock.getHeight() > 0, what + " dock missing, builds=" + h.builds
+                    + " focus=" + h.hasWindowFocus() + " attached=" + h.dock.isAttachedToWindow());
             int[] dock = h.positionOf(h.dock);
             check(dock[1] + h.dock.getHeight() <= h.root.getHeight(), what + " dock off screen");
         });
@@ -301,9 +334,11 @@ public class Smoke extends Instrumentation {
             check(spot != null, "no empty cell");
             if (spot != null) {
                 float[] from = cellCentre(0, moving.x, moving.y), to = cellCentre(0, spot[0], spot[1]);
+                int built = h.builds;
                 gesture(from[0], from[1], to[0], to[1], hold());
                 Prefs.Item now = h.prefs.byId(id);
-                check(now != null && now.x == spot[0] && now.y == spot[1], "app did not move");
+                check(now != null && now.x == spot[0] && now.y == spot[1], "app did not move, builds " + built
+                        + " to " + h.builds);
                 check(h.dragCell == null, "drag did not end");
             }
 
@@ -324,13 +359,17 @@ public class Smoke extends Instrumentation {
             if (other != null) {
                 int ox = other.x, oy = other.y;
                 float[] to = cellCentre(0, ox, oy);
+                int built = h.builds;
                 gesture(at[0], at[1], to[0], to[1], hold());
                 final Prefs.Item folder = first("folder", 0);
-                check(folder != null && folder.apps.size() == 2, "folder not made");
+                check(folder != null && folder.apps.size() == 2, "folder not made, builds " + built + " to "
+                        + h.builds + ", drag on " + (h.dragCell != null) + ", dialog "
+                        + (h.dialog != null && h.dialog.isShowing()) + ", items " + count("app"));
                 if (folder != null) {
                     float[] tap = cellCentre(0, folder.x, folder.y);
-                    gesture(tap[0], tap[1], tap[0], tap[1], 0);
-                    check(h.overlayKind.equals("folder"), "folder did not open on tap");
+                    tap(tap[0], tap[1]);
+                    check(h.overlayKind.equals("folder"), "folder did not open on tap, overlay=" + h.overlayKind
+                            + " builds=" + h.builds);
                     draws("open folder");
                     ui(() -> h.onBackPressed());
                     pause(300);

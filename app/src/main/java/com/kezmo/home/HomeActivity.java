@@ -89,6 +89,8 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
     private ValueAnimator floating;
     private boolean resumed, sensing, listening;
     private int builtStamp = -1;
+    /** How many times the screen has been rebuilt; the tests report it when something goes wrong. */
+    int builds;
     private int insetLeft, insetTop, insetRight, insetBottom;
     private float tiltX, tiltY;
     private DrawerAdapter drawerAdapter;
@@ -101,6 +103,7 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
 
     private final Runnable stable = () -> App.stable(this);
     private final Runnable turnPage = this::edgeTurn;
+    private final Runnable refreshApps = this::showApps;
 
     private final BroadcastReceiver system = new BroadcastReceiver() {
         @Override
@@ -206,6 +209,7 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
     void rebuild() {
         cancelDrag();
         stopLive();
+        builds++;
         builtStamp = prefs.stamp();
         ultra = prefs.ultraActive();
         Theme t = prefs.themed();
@@ -362,15 +366,23 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
     }
 
     private void reloadApps() {
-        apps.load(() -> {
-            if (isDestroyed()) return;
-            sync();
-            if (!prefs.hasLayout()) defaults();
-            else prune();
-            if (overlayKind.equals("folder")) closeOverlay();
-            rebuild();
-            if (drawerAdapter != null) drawerAdapter.filter(drawerSearch.getText().toString());
-        });
+        apps.load(refreshApps);
+    }
+
+    /** Apps change in the background (updates), so never rebuild under the user's finger. */
+    private void showApps() {
+        handler.removeCallbacks(refreshApps);
+        if (isDestroyed()) return;
+        if (dragCell != null || (resumed && root.touching)) {
+            handler.postDelayed(refreshApps, 300);
+            return;
+        }
+        sync();
+        if (!prefs.hasLayout()) defaults();
+        else prune();
+        if (overlayKind.equals("folder")) closeOverlay();
+        rebuild();
+        if (drawerAdapter != null) drawerAdapter.filter(drawerSearch.getText().toString());
     }
 
     private Prefs.Item appItem(String key) {
@@ -544,6 +556,7 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(refreshApps);
         apps.unwatch();
         if (dialog != null) dialog.dismiss();
         super.onDestroy();
@@ -707,6 +720,7 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
 
     final class Root extends FrameLayout {
         float lastX, lastY;
+        boolean touching;
         private float downX, downY;
         private boolean maySwipe, cancelSent;
         private final int slop;
@@ -724,6 +738,9 @@ public class HomeActivity extends Activity implements CellPage.Holder, Apps.List
         public boolean dispatchTouchEvent(MotionEvent e) {
             lastX = e.getX();
             lastY = e.getY();
+            int phase = e.getActionMasked();
+            if (phase == MotionEvent.ACTION_DOWN) touching = true;
+            else if (phase == MotionEvent.ACTION_UP || phase == MotionEvent.ACTION_CANCEL) touching = false;
             if (dragCell == null) return super.dispatchTouchEvent(e);
             if (!cancelSent) {
                 MotionEvent cancel = MotionEvent.obtain(e);

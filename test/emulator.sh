@@ -23,10 +23,14 @@ smoke() {
     adb shell appwidget grantbind --package $PKG --user 0 >/dev/null 2>&1 || true
     adb logcat -c
     local out
-    out=$(timeout 600 adb shell am instrument -w $PKG.test/$PKG.Smoke | tr -d '\r')
+    local began=$SECONDS
+    out=$(timeout 420 adb shell am instrument -w $PKG.test/$PKG.Smoke | tr -d '\r')
     echo "$out"
-    if echo "$out" | grep -q "SMOKE ALL PASS"; then note "$1" "$(echo "$out" | tail -12)"
-    else err "$1" "$(echo "$out" | head -80)"; fi
+    if echo "$out" | grep -q "SMOKE ALL PASS"; then note "$1" "$(echo "$out" | tail -12)
+took $((SECONDS - began))s"
+    else err "$1" "took $((SECONDS - began))s, last steps:
+$(adb logcat -d -s Smoke | tr -d '\r' | uniq | tail -12)
+$(echo "$out" | head -80)"; fi
     crashes "$1"
 }
 
@@ -70,11 +74,13 @@ count=$(echo "$frames" | grep -oE "[0-9]+" | head -1)
 if [ -n "$count" ] && [ "$count" -gt 40 ]; then err idle "home keeps redrawing while idle: $frames"; fi
 
 # random taps and swipes
-monkey=$(adb shell monkey -p $PKG -s 7 --throttle 80 --pct-syskeys 0 -v 1500 2>&1 | tr -d '\r')
+began=$SECONDS
+monkey=$(timeout 300 adb shell monkey -p $PKG -s 7 --throttle 80 --pct-syskeys 0 -v 1500 2>&1 | tr -d '\r')
 if echo "$monkey" | grep -qE "// CRASH|// NOT RESPONDING"; then
     err monkey "$(echo "$monkey" | grep -A30 -E "// CRASH|// NOT RESPONDING" | head -50)"
 else
-    note monkey "$(echo "$monkey" | tail -3)"
+    note monkey "$(echo "$monkey" | tail -3)
+took $((SECONDS - began))s"
 fi
 crashes "release run"
 exit $bad
